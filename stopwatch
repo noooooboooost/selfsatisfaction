@@ -1,0 +1,364 @@
+```html
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>マルチストップウォッチ - 1〜5人 1画面完結型</title>
+    <!-- Tailwind CSSの読み込み -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts (Inter, JetBrains Mono, Noto Sans JP) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&family=JetBrains+Mono:wght@600;700;800&family=Noto+Sans+JP:wght@500;700;900&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Noto Sans JP"', 'Inter', 'sans-serif'],
+                        mono: ['"JetBrains Mono"', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* 数字の横揺れを完全に防ぐ等幅設定 */
+        .tabular-nums {
+            font-variant-numeric: tabular-nums;
+        }
+        /* ラップ一覧の極細スクロールバー */
+        .thin-scrollbar::-webkit-scrollbar {
+            width: 4px;
+        }
+        .thin-scrollbar::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.4);
+        }
+        .thin-scrollbar::-webkit-scrollbar-thumb {
+            background: rgba(71, 85, 105, 0.7);
+            border-radius: 9999px;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 h-[100dvh] w-screen overflow-hidden flex flex-col select-none antialiased">
+
+    <!-- カスタム通知トースト -->
+    <div id="toast-container" class="fixed bottom-3 right-3 z-50 flex flex-col gap-1.5 pointer-events-none"></div>
+
+    <!-- カスタム確認モーダル -->
+    <div id="confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl">
+            <h3 id="modal-title" class="text-base font-bold text-white mb-1.5">確認</h3>
+            <p id="modal-message" class="text-slate-300 text-xs sm:text-sm mb-5 leading-relaxed">実行しますか？</p>
+            <div class="flex justify-end gap-2.5">
+                <button id="modal-cancel-btn" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs sm:text-sm transition-colors">
+                    キャンセル
+                </button>
+                <button id="modal-confirm-btn" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs sm:text-sm transition-colors shadow-lg shadow-rose-900/30">
+                    リセットする
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- コンパクトヘッダー（1画面に収めるため高さを最小限に最適化） -->
+    <header class="shrink-0 bg-slate-900 border-b border-slate-800 px-2.5 py-2 sm:px-4 sm:py-2.5 shadow-md z-20">
+        <div class="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-2">
+            
+            <!-- 左側：アプリ名 & 人数セレクター (1〜5人) -->
+            <div class="flex items-center gap-2 sm:gap-3">
+                <div class="flex items-center gap-1.5">
+                    <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-indigo-600 flex items-center justify-center shadow shadow-indigo-600/40 shrink-0">
+                        <svg class="w-4 h-4 sm:w-5 sm:h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                        </svg>
+                    </div>
+                    <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-white hidden md:block">MULTI TIMER</h1>
+                </div>
+
+                <!-- 人数切り替えタブ -->
+                <div class="flex items-center bg-slate-950 p-0.5 sm:p-1 rounded-xl border border-slate-800" role="group" aria-label="計測人数選択">
+                    <div id="count-selector" class="flex gap-0.5 sm:gap-1">
+                        <!-- JSで1〜5人ボタン生成 -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右側：一括スタート・全員リセット・CSV出力 -->
+            <div class="flex items-center gap-1.5 sm:gap-2">
+                <button id="btn-start-all" class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:px-5 sm:py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-extrabold text-xs sm:text-sm transition-all shadow-lg shadow-emerald-900/40 cursor-pointer">
+                    <svg class="w-4 h-4 shrink-0" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd"></path></svg>
+                    <span>一括スタート</span>
+                </button>
+
+                <button id="btn-reset-all" class="inline-flex items-center justify-center gap-1 px-2.5 py-2 sm:px-3.5 sm:py-2 rounded-xl bg-slate-800 hover:bg-rose-600 text-slate-300 hover:text-white active:scale-95 font-bold text-xs sm:text-sm transition-all border border-slate-700 hover:border-rose-500 cursor-pointer" title="全員リセット">
+                    <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                    <span class="hidden sm:inline">全員リセット</span>
+                </button>
+
+                <button id="btn-export-csv" class="inline-flex items-center justify-center gap-1 px-2.5 py-2 sm:px-3.5 sm:py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600 text-indigo-300 hover:text-white active:scale-95 font-bold text-xs sm:text-sm transition-all border border-indigo-500/40 cursor-pointer" title="CSVダウンロード">
+                    <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                    <span class="hidden sm:inline">CSV</span>
+                </button>
+            </div>
+
+        </div>
+    </header>
+
+    <!-- メインエリア：残りの画面高さを100%使用し、スクロールなしで全員を表示 -->
+    <main class="flex-1 min-h-0 w-full max-w-[1600px] mx-auto p-1.5 sm:p-2.5 overflow-hidden">
+        <div id="timers-grid" class="h-full w-full grid gap-1.5 sm:gap-2.5">
+            <!-- JSで1〜5人分のカードを高さ均等配分でレンダリング -->
+        </div>
+    </main>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const MAX_TIMERS = 5;
+            const DEFAULT_COUNT = 5; // 5人表示の利便性をすぐ確認できるようデフォルト5人に設定
+
+            // 選手ごとの識別カラー
+            const PLAYER_THEMES = [
+                { badge: 'bg-sky-500/20 text-sky-400 border-sky-500/40', ring: 'border-sky-500/60' },
+                { badge: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40', ring: 'border-emerald-500/60' },
+                { badge: 'bg-violet-500/20 text-violet-400 border-violet-500/40', ring: 'border-violet-500/60' },
+                { badge: 'bg-amber-500/20 text-amber-400 border-amber-500/40', ring: 'border-amber-500/60' },
+                { badge: 'bg-rose-500/20 text-rose-400 border-rose-500/40', ring: 'border-rose-500/60' }
+            ];
+
+            let activeCount = DEFAULT_COUNT;
+            let animationFrameId = null;
+
+            // 最大5人分の状態管理配列（人数を減らしてもデータは保持）
+            const timers = Array.from({ length: MAX_TIMERS }, (_, index) => ({
+                id: index + 1,
+                name: `選手${index + 1}`,
+                status: 'idle',      // 'idle' | 'running' | 'stopped'
+                startTime: 0,
+                accumulatedTime: 0,
+                laps: []             // { lapNumber, splitTime, totalTime }
+            }));
+
+            const countSelectorEl = document.getElementById('count-selector');
+            const timersGridEl = document.getElementById('timers-grid');
+            const btnStartAll = document.getElementById('btn-start-all');
+            const btnResetAll = document.getElementById('btn-reset-all');
+            const btnExportCsv = document.getElementById('btn-export-csv');
+
+            /**
+             * 時間フォーマット関数 (ms -> MM:SS.cs / HH:MM:SS.cs)
+             */
+            function formatTimeParts(ms) {
+                const totalCentiseconds = Math.floor(ms / 10);
+                const centiseconds = totalCentiseconds % 100;
+                const totalSeconds = Math.floor(totalCentiseconds / 100);
+                const seconds = totalSeconds % 60;
+                const totalMinutes = Math.floor(totalSeconds / 60);
+                const minutes = totalMinutes % 60;
+                const hours = Math.floor(totalMinutes / 60);
+
+                const pad = (num) => String(num).padStart(2, '0');
+                const mainStr = hours > 0 
+                    ? `${hours}:${pad(minutes)}:${pad(seconds)}`
+                    : `${pad(minutes)}:${pad(seconds)}`;
+                
+                return {
+                    main: mainStr,
+                    ms: `.${pad(centiseconds)}`,
+                    full: `${mainStr}.${pad(centiseconds)}`
+                };
+            }
+
+            /**
+             * 現在の経過時間(ms)を取得
+             */
+            function getElapsedTime(timer) {
+                if (timer.status === 'running') {
+                    return timer.accumulatedTime + (performance.now() - timer.startTime);
+                }
+                return timer.accumulatedTime;
+            }
+
+            /**
+             * トースト通知 (alert代替)
+             */
+            function showToast(message, type = 'info') {
+                const container = document.getElementById('toast-container');
+                const toast = document.createElement('div');
+                const colors = {
+                    info: 'bg-slate-800 border-slate-700 text-slate-100',
+                    success: 'bg-emerald-950/95 border-emerald-600 text-emerald-100',
+                    warning: 'bg-amber-950/95 border-amber-600 text-amber-100'
+                };
+                toast.className = `px-3.5 py-2 rounded-xl border shadow-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all duration-200 translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+                toast.textContent = message;
+                container.appendChild(toast);
+                
+                requestAnimationFrame(() => toast.classList.remove('translate-y-2', 'opacity-0'));
+                setTimeout(() => {
+                    toast.classList.add('opacity-0', 'translate-y-2');
+                    setTimeout(() => toast.remove(), 200);
+                }, 2200);
+            }
+
+            /**
+             * カスタム確認ダイアログ (confirm代替)
+             */
+            function showConfirmModal(title, message, onConfirm) {
+                const modal = document.getElementById('confirm-modal');
+                document.getElementById('modal-title').textContent = title;
+                document.getElementById('modal-message').textContent = message;
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+
+                const cancelBtn = document.getElementById('modal-cancel-btn');
+                const confirmBtn = document.getElementById('modal-confirm-btn');
+
+                const cleanup = () => {
+                    modal.classList.add('hidden');
+                    modal.classList.remove('flex');
+                    cancelBtn.onclick = null;
+                    confirmBtn.onclick = null;
+                };
+
+                cancelBtn.onclick = cleanup;
+                confirmBtn.onclick = () => {
+                    cleanup();
+                    onConfirm();
+                };
+            }
+
+            /**
+             * 人数選択ボタン(1〜5人)の描画
+             */
+            function renderCountSelector() {
+                countSelectorEl.innerHTML = '';
+                for (let i = 1; i <= MAX_TIMERS; i++) {
+                    const btn = document.createElement('button');
+                    const isActive = i === activeCount;
+                    btn.className = `px-2.5 py-1 sm:px-3 sm:py-1 rounded-lg text-xs sm:text-sm font-extrabold transition-all cursor-pointer ${
+                        isActive 
+                            ? 'bg-indigo-600 text-white shadow' 
+                            : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+                    }`;
+                    btn.textContent = `${i}人`;
+                    btn.onclick = () => {
+                        if (activeCount !== i) {
+                            activeCount = i;
+                            renderCountSelector();
+                            renderTimerCards();
+                        }
+                    };
+                    countSelectorEl.appendChild(btn);
+                }
+            }
+
+            /**
+             * 1画面完結型レスポンシブグリッドのクラス制御
+             * - スマホ縦向き(portrait / <md): 人数分の均等行 (grid-rows-N) で1画面に縦積み
+             * - タブレット横向き・PC(md以上): 人数分の均等列 (md:grid-cols-N) で横並び表示
+             */
+            function updateGridLayout() {
+                const mobileRowsMap = {
+                    1: 'grid-rows-1',
+                    2: 'grid-rows-2',
+                    3: 'grid-rows-3',
+                    4: 'grid-rows-4',
+                    5: 'grid-rows-5'
+                };
+                const desktopColsMap = {
+                    1: 'md:grid-cols-1 max-w-2xl mx-auto',
+                    2: 'md:grid-cols-2 max-w-5xl mx-auto',
+                    3: 'md:grid-cols-3',
+                    4: 'md:grid-cols-4',
+                    5: 'md:grid-cols-5'
+                };
+
+                timersGridEl.className = `h-full w-full grid grid-cols-1 ${mobileRowsMap[activeCount]} ${desktopColsMap[activeCount]} md:grid-rows-1 gap-1.5 sm:gap-2.5`;
+            }
+
+            /**
+             * 全タイマーカードの描画
+             */
+            function renderTimerCards() {
+                updateGridLayout();
+                timersGridEl.innerHTML = '';
+
+                for (let i = 0; i < activeCount; i++) {
+                    const timer = timers[i];
+                    const theme = PLAYER_THEMES[i];
+                    const elapsed = getElapsedTime(timer);
+                    const timeParts = formatTimeParts(elapsed);
+
+                    const isRunning = timer.status === 'running';
+                    const isStopped = timer.status === 'stopped';
+
+                    // カード枠線の状態スタイル
+                    let cardBorderClass = 'border-slate-800';
+                    if (isRunning) cardBorderClass = 'border-emerald-500/80 ring-1 ring-emerald-500/30';
+                    else if (isStopped) cardBorderClass = 'border-amber-500/70 bg-slate-900/95';
+
+                    // ステータス表示バッジ
+                    let statusBadge = '<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">待機</span>';
+                    if (isRunning) {
+                        statusBadge = '<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 animate-pulse">計測中</span>';
+                    } else if (isStopped) {
+                        statusBadge = '<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400">GOAL</span>';
+                    }
+
+                    const card = document.createElement('div');
+                    card.id = `timer-card-${timer.id}`;
+                    // スマホ縦向きでは横並び(flex-row)でコンパクトに、PC/横向きでは縦並び(md:flex-col)で高密度に配置
+                    card.className = `min-h-0 bg-slate-900 rounded-xl sm:rounded-2xl border ${cardBorderClass} flex flex-row md:flex-col overflow-hidden shadow-lg transition-colors`;
+
+                    card.innerHTML = `
+                        <!-- 左側（スマホ縦） / 上部（PC・横）：選手名・タイム・操作ボタン -->
+                        <div class="flex-[1.35] md:flex-none flex flex-col justify-between p-2 sm:p-3 min-w-0 bg-slate-900/80">
+                            
+                            <!-- ヘッダー：バッジ + 編集可能な名前 + 状態 -->
+                            <div class="flex items-center justify-between gap-1.5">
+                                <div class="flex items-center gap-1.5 min-w-0 flex-1">
+                                    <span class="px-1.5 py-0.5 rounded text-[11px] font-black border ${theme.badge} shrink-0">
+                                        #${timer.id}
+                                    </span>
+                                    <div class="relative flex-1 min-w-0 group">
+                                        <input 
+                                            type="text" 
+                                            value="${escapeHtml(timer.name)}" 
+                                            data-id="${timer.id}"
+                                            aria-label="選手${timer.id}の名前"
+                                            placeholder="名前を入力"
+                                            class="name-input w-full bg-slate-950/60 hover:bg-slate-800 focus:bg-slate-800 text-white font-bold text-xs sm:text-sm md:text-base px-2 py-0.5 sm:py-1 rounded-lg border border-slate-800/80 hover:border-slate-600 focus:border-indigo-500 focus:outline-none truncate transition-colors"
+                                        />
+                                    </div>
+                                </div>
+                                <div class="shrink-0 flex items-center gap-1">
+                                    ${statusBadge}
+                                </div>
+                            </div>
+
+                            <!-- メインデジタルタイム表示 -->
+                            <div class="my-auto py-1 md:py-4 flex flex-col items-center justify-center bg-slate-950/70 rounded-xl border border-slate-800/60 my-1.5">
+                                <div class="font-mono tabular-nums tracking-tight flex items-baseline">
+                                    <span id="time-main-${timer.id}" class="text-2xl sm:text-3xl lg:text-4xl xl:text-[2.6rem] font-extrabold leading-none ${isRunning ? 'text-white' : (isStopped ? 'text-amber-300' : 'text-slate-300')}">${timeParts.main}</span>
+                                    <span id="time-ms-${timer.id}" class="text-base sm:text-xl lg:text-2xl font-bold leading-none ${isRunning ? 'text-emerald-400' : (isStopped ? 'text-amber-400/90' : 'text-slate-500')}">${timeParts.ms}</span>
+                                </div>
+                            </div>
+
+                            <!-- 操作ボタンエリア：計測中は「ラップ」と「ストップ」、停止後は「再開」と「リセット」 -->
+                            <div class="grid grid-cols-2 gap-1.5 sm:gap-2">
+                                ${isStopped ? `
+                                    <!-- 停止（GOAL）後の補助操作：誤停止時の「再開」と「個別リセット」 -->
+                                    <button 
+                                        data-action="resume" 
+                                        data-id="${timer.id}"
+                                        class="py-2 sm:py-2.5 md:py-3 px-2 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 active:scale-95 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1 transition-all cursor-pointer shadow"
+                                    >
+                                        <svg class="w-3.5 h-3.5 sm:w-4 sm:h-4" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd"></path></svg>
+                                        再開
+                                    </button>
+                                    <button 
+                                        data-action="reset" 
+                                        data-i
