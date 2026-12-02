@@ -1,363 +1,862 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>マルチストップウォッチ - 1〜5人 1画面完結型</title>
-    <!-- Tailwind CSSの読み込み -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <!-- Google Fonts (Inter, JetBrains Mono, Noto Sans JP) -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&family=JetBrains+Mono:wght@600;700;800&family=Noto+Sans+JP:wght@500;700;900&display=swap" rel="stylesheet">
-    
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    fontFamily: {
-                        sans: ['"Noto Sans JP"', 'Inter', 'sans-serif'],
-                        mono: ['"JetBrains Mono"', 'monospace'],
-                    }
-                }
-            }
-        }
-    </script>
-    <style>
-        /* 数字の横揺れを完全に防ぐ等幅設定 */
-        .tabular-nums {
-            font-variant-numeric: tabular-nums;
-        }
-        /* ラップ一覧の極細スクロールバー */
-        .thin-scrollbar::-webkit-scrollbar {
-            width: 4px;
-        }
-        .thin-scrollbar::-webkit-scrollbar-track {
-            background: rgba(15, 23, 42, 0.4);
-        }
-        .thin-scrollbar::-webkit-scrollbar-thumb {
-            background: rgba(71, 85, 105, 0.7);
-            border-radius: 9999px;
-        }
-    </style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>マルチストップウォッチ（1〜5人同時計測）</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-alt: #273549;
+      --border: #334155;
+      --text: #f8fafc;
+      --text-muted: #94a3b8;
+      --primary: #38bdf8;
+      --start: #10b981;
+      --start-hover: #059669;
+      --lap: #3b82f6;
+      --lap-hover: #2563eb;
+      --stop: #ef4444;
+      --stop-hover: #dc2626;
+      --warn: #f59e0b;
+      --best: #34d399;
+      --slow: #fb7185;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      height: 100dvh;
+      width: 100vw;
+      overflow: hidden;
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+    }
+
+    .app {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      padding: 8px;
+      gap: 8px;
+    }
+
+    /* ヘッダー（一括操作・人数切替） */
+    header {
+      flex: 0 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 6px 10px;
+    }
+
+    .count-group {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .count-label {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-right: 2px;
+      font-weight: 600;
+    }
+
+    .count-btn {
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.12s, border-color 0.12s;
+    }
+
+    .count-btn.active {
+      background: var(--primary);
+      color: #0f172a;
+      border-color: var(--primary);
+    }
+
+    .global-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-left: auto;
+    }
+
+    .btn {
+      border: none;
+      border-radius: 7px;
+      padding: 7px 12px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      touch-action: manipulation;
+    }
+
+    .btn:active {
+      transform: scale(0.97);
+    }
+
+    .btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    .btn-start-all {
+      background: var(--start);
+      color: #052e16;
+      padding: 7px 14px;
+    }
+
+    .btn-stop-all {
+      background: var(--stop);
+    }
+
+    .btn-reset-all {
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .btn-csv {
+      background: #0284c7;
+    }
+
+    /* メイングリッド（スクロールなしで100dvhに収める） */
+    main {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: grid;
+      gap: 6px;
+      grid-template-rows: repeat(var(--rows, 5), minmax(0, 1fr));
+      grid-template-columns: 1fr;
+    }
+
+    /* 横画面・PCでは横並びグリッドに自動切替 */
+    @media (min-width: 820px) {
+      main {
+        grid-template-rows: 1fr;
+        grid-template-columns: repeat(var(--cols, 5), minmax(0, 1fr));
+      }
+    }
+
+    /* 各選手カード */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 6px 10px;
+      display: flex;
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 0;
+      overflow: hidden;
+      transition: border-color 0.15s, background-color 0.15s;
+    }
+
+    .card.running {
+      border-color: var(--start);
+    }
+
+    .card.finished {
+      border-color: var(--warn);
+      background: #1c2436;
+    }
+
+    /* PC・横画面時の縦長カードレイアウト */
+    @media (min-width: 820px) {
+      .card {
+        flex-direction: column;
+        align-items: stretch;
+        padding: 12px;
+        gap: 10px;
+      }
+    }
+
+    /* 名前＆ステータス＆メインタイム */
+    .card-info {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      min-width: 118px;
+      flex: 0 0 auto;
+    }
+
+    @media (min-width: 820px) {
+      .card-info {
+        min-width: 0;
+      }
+    }
+
+    .name-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 2px;
+    }
+
+    .name-input {
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 700;
+      width: 96px;
+      padding: 1px 4px;
+      user-select: text;
+    }
+
+    .name-input:hover, .name-input:focus {
+      background: var(--surface-alt);
+      border-color: var(--primary);
+      outline: none;
+    }
+
+    @media (min-width: 820px) {
+      .name-input {
+        width: 100%;
+        font-size: 16px;
+      }
+    }
+
+    .badge {
+      font-size: 10px;
+      font-weight: 800;
+      padding: 1px 5px;
+      border-radius: 4px;
+      letter-spacing: 0.04em;
+      flex-shrink: 0;
+    }
+
+    .badge-ready { background: #334155; color: #cbd5e1; }
+    .badge-run { background: rgba(16, 185, 129, 0.2); color: #34d399; }
+    .badge-goal { background: rgba(245, 158, 11, 0.25); color: #fbbf24; }
+
+    .main-time {
+      font-variant-numeric: tabular-nums;
+      font-family: "SF Mono", "Roboto Mono", Consolas, monospace;
+      font-size: clamp(20px, 4.2vw, 32px);
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      line-height: 1.1;
+    }
+
+    @media (min-width: 820px) {
+      .main-time {
+        font-size: clamp(24px, 2.4vw, 34px);
+        margin-top: 4px;
+      }
+    }
+
+    .sub-lap-time {
+      font-variant-numeric: tabular-nums;
+      font-family: "SF Mono", "Roboto Mono", Consolas, monospace;
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-top: 1px;
+    }
+
+    /* ラップ履歴エリア（カード内スクロール） */
+    .laps-box {
+      flex: 1 1 auto;
+      height: 100%;
+      min-height: 0;
+      overflow-y: auto;
+      background: rgba(15, 23, 42, 0.55);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 3px 6px;
+      font-variant-numeric: tabular-nums;
+      font-family: "SF Mono", "Roboto Mono", Consolas, monospace;
+      font-size: 11px;
+    }
+
+    .lap-empty {
+      color: var(--text-muted);
+      font-size: 11px;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: sans-serif;
+    }
+
+    .lap-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 2px 0;
+      border-bottom: 1px solid rgba(51, 65, 85, 0.5);
+      gap: 4px;
+    }
+
+    .lap-row:last-child {
+      border-bottom: none;
+    }
+
+    .lap-num {
+      color: var(--text-muted);
+      min-width: 26px;
+    }
+
+    .lap-split {
+      font-weight: 700;
+    }
+
+    .lap-total {
+      color: var(--text-muted);
+      font-size: 10px;
+    }
+
+    .lap-best { color: var(--best); }
+    .lap-slow { color: var(--slow); }
+
+    /* 個別アクションボタン（ラップ / ストップ） */
+    .card-actions {
+      display: flex;
+      flex-direction: row;
+      gap: 6px;
+      flex: 0 0 auto;
+      height: 100%;
+      max-height: 58px;
+    }
+
+    @media (min-width: 820px) {
+      .card-actions {
+        height: 48px;
+        max-height: none;
+        width: 100%;
+      }
+    }
+
+    .action-btn {
+      border: none;
+      border-radius: 8px;
+      font-weight: 800;
+      font-size: 13px;
+      cursor: pointer;
+      padding: 0 12px;
+      min-width: 62px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      touch-action: manipulation;
+    }
+
+    @media (min-width: 820px) {
+      .action-btn {
+        flex: 1;
+        min-width: 0;
+      }
+    }
+
+    .action-btn:active:not(:disabled) {
+      transform: scale(0.96);
+    }
+
+    .action-btn:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+
+    .btn-lap {
+      background: var(--lap);
+      color: #fff;
+    }
+
+    .btn-stop {
+      background: var(--stop);
+      color: #fff;
+    }
+
+    .btn-resume {
+      background: var(--start);
+      color: #052e16;
+    }
+
+    .btn-reset-one {
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      min-width: 48px;
+      font-size: 11px;
+    }
+  </style>
 </head>
-<body class="bg-slate-950 text-slate-100 h-[100dvh] w-screen overflow-hidden flex flex-col select-none antialiased">
+<body>
+  <div class="app">
+    <header>
+      <div class="count-group" role="group" aria-label="計測人数">
+        <span class="count-label">人数:</span>
+        <button class="count-btn" data-count="1">1</button>
+        <button class="count-btn" data-count="2">2</button>
+        <button class="count-btn" data-count="3">3</button>
+        <button class="count-btn" data-count="4">4</button>
+        <button class="count-btn active" data-count="5">5</button>
+      </div>
 
-    <!-- カスタム通知トースト -->
-    <div id="toast-container" class="fixed bottom-3 right-3 z-50 flex flex-col gap-1.5 pointer-events-none"></div>
-
-    <!-- カスタム確認モーダル -->
-    <div id="confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl">
-            <h3 id="modal-title" class="text-base font-bold text-white mb-1.5">確認</h3>
-            <p id="modal-message" class="text-slate-300 text-xs sm:text-sm mb-5 leading-relaxed">実行しますか？</p>
-            <div class="flex justify-end gap-2.5">
-                <button id="modal-cancel-btn" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs sm:text-sm transition-colors">
-                    キャンセル
-                </button>
-                <button id="modal-confirm-btn" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs sm:text-sm transition-colors shadow-lg shadow-rose-900/30">
-                    リセットする
-                </button>
-            </div>
-        </div>
-    </div>
-
-    <!-- コンパクトヘッダー（1画面に収めるため高さを最小限に最適化） -->
-    <header class="shrink-0 bg-slate-900 border-b border-slate-800 px-2.5 py-2 sm:px-4 sm:py-2.5 shadow-md z-20">
-        <div class="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-2">
-            
-            <!-- 左側：アプリ名 & 人数セレクター (1〜5人) -->
-            <div class="flex items-center gap-2 sm:gap-3">
-                <div class="flex items-center gap-1.5">
-                    <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-indigo-600 flex items-center justify-center shadow shadow-indigo-600/40 shrink-0">
-                        <svg class="w-4 h-4 sm:w-5 sm:h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
-                        </svg>
-                    </div>
-                    <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-white hidden md:block">MULTI TIMER</h1>
-                </div>
-
-                <!-- 人数切り替えタブ -->
-                <div class="flex items-center bg-slate-950 p-0.5 sm:p-1 rounded-xl border border-slate-800" role="group" aria-label="計測人数選択">
-                    <div id="count-selector" class="flex gap-0.5 sm:gap-1">
-                        <!-- JSで1〜5人ボタン生成 -->
-                    </div>
-                </div>
-            </div>
-
-            <!-- 右側：一括スタート・全員リセット・CSV出力 -->
-            <div class="flex items-center gap-1.5 sm:gap-2">
-                <button id="btn-start-all" class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:px-5 sm:py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-extrabold text-xs sm:text-sm transition-all shadow-lg shadow-emerald-900/40 cursor-pointer">
-                    <svg class="w-4 h-4 shrink-0" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd"></path></svg>
-                    <span>一括スタート</span>
-                </button>
-
-                <button id="btn-reset-all" class="inline-flex items-center justify-center gap-1 px-2.5 py-2 sm:px-3.5 sm:py-2 rounded-xl bg-slate-800 hover:bg-rose-600 text-slate-300 hover:text-white active:scale-95 font-bold text-xs sm:text-sm transition-all border border-slate-700 hover:border-rose-500 cursor-pointer" title="全員リセット">
-                    <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
-                    <span class="hidden sm:inline">全員リセット</span>
-                </button>
-
-                <button id="btn-export-csv" class="inline-flex items-center justify-center gap-1 px-2.5 py-2 sm:px-3.5 sm:py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600 text-indigo-300 hover:text-white active:scale-95 font-bold text-xs sm:text-sm transition-all border border-indigo-500/40 cursor-pointer" title="CSVダウンロード">
-                    <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
-                    <span class="hidden sm:inline">CSV</span>
-                </button>
-            </div>
-
-        </div>
+      <div class="global-actions">
+        <button id="btnStartAll" class="btn btn-start-all">一括スタート</button>
+        <button id="btnStopAll" class="btn btn-stop-all" disabled>全員ストップ</button>
+        <button id="btnResetAll" class="btn btn-reset-all">全リセット</button>
+        <button id="btnCsv" class="btn btn-csv">CSV</button>
+      </div>
     </header>
 
-    <!-- メインエリア：残りの画面高さを100%使用し、スクロールなしで全員を表示 -->
-    <main class="flex-1 min-h-0 w-full max-w-[1600px] mx-auto p-1.5 sm:p-2.5 overflow-hidden">
-        <div id="timers-grid" class="h-full w-full grid gap-1.5 sm:gap-2.5">
-            <!-- JSで1〜5人分のカードを高さ均等配分でレンダリング -->
-        </div>
-    </main>
+    <main id="grid" style="--rows: 5; --cols: 5;"></main>
+  </div>
 
-    <script>
-        document.addEventListener('DOMContentLoaded', () => {
-            const MAX_TIMERS = 5;
-            const DEFAULT_COUNT = 5; // 5人表示の利便性をすぐ確認できるようデフォルト5人に設定
+  <script>
+    (() => {
+      const MAX_PLAYERS = 5;
+      let visibleCount = 5;
+      let rafId = null;
+      let wakeLock = null;
 
-            // 選手ごとの識別カラー
-            const PLAYER_THEMES = [
-                { badge: 'bg-sky-500/20 text-sky-400 border-sky-500/40', ring: 'border-sky-500/60' },
-                { badge: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40', ring: 'border-emerald-500/60' },
-                { badge: 'bg-violet-500/20 text-violet-400 border-violet-500/40', ring: 'border-violet-500/60' },
-                { badge: 'bg-amber-500/20 text-amber-400 border-amber-500/40', ring: 'border-amber-500/60' },
-                { badge: 'bg-rose-500/20 text-rose-400 border-rose-500/40', ring: 'border-rose-500/60' }
-            ];
+      // 各選手の状態（人数を切り替えても裏側で保持）
+      const players = Array.from({ length: MAX_PLAYERS }, (_, i) => ({
+        id: i,
+        name: `選手${i + 1}`,
+        running: false,
+        finished: false,
+        startTime: 0,      // performance.now() の開始基準
+        elapsedBefore: 0,  // 一時停止前までの累積ミリ秒
+        laps: []           // { split: ms, total: ms }
+      }));
 
-            let activeCount = DEFAULT_COUNT;
-            let animationFrameId = null;
+      const gridEl = document.getElementById("grid");
+      const btnStartAll = document.getElementById("btnStartAll");
+      const btnStopAll = document.getElementById("btnStopAll");
+      const btnResetAll = document.getElementById("btnResetAll");
+      const btnCsv = document.getElementById("btnCsv");
+      const countBtns = document.querySelectorAll(".count-btn");
 
-            // 最大5人分の状態管理配列（人数を減らしてもデータは保持）
-            const timers = Array.from({ length: MAX_TIMERS }, (_, index) => ({
-                id: index + 1,
-                name: `選手${index + 1}`,
-                status: 'idle',      // 'idle' | 'running' | 'stopped'
-                startTime: 0,
-                accumulatedTime: 0,
-                laps: []             // { lapNumber, splitTime, totalTime }
-            }));
+      // 画面スリープ防止（対応ブラウザのみ）
+      async function requestWakeLock() {
+        try {
+          if ("wakeLock" in navigator && !wakeLock) {
+            wakeLock = await navigator.wakeLock.request("screen");
+            wakeLock.addEventListener("release", () => { wakeLock = null; });
+          }
+        } catch (_) {}
+      }
 
-            const countSelectorEl = document.getElementById('count-selector');
-            const timersGridEl = document.getElementById('timers-grid');
-            const btnStartAll = document.getElementById('btn-start-all');
-            const btnResetAll = document.getElementById('btn-reset-all');
-            const btnExportCsv = document.getElementById('btn-export-csv');
+      function releaseWakeLock() {
+        if (wakeLock) {
+          wakeLock.release().catch(() => {});
+          wakeLock = null;
+        }
+      }
 
-            /**
-             * 時間フォーマット関数 (ms -> MM:SS.cs / HH:MM:SS.cs)
-             */
-            function formatTimeParts(ms) {
-                const totalCentiseconds = Math.floor(ms / 10);
-                const centiseconds = totalCentiseconds % 100;
-                const totalSeconds = Math.floor(totalCentiseconds / 100);
-                const seconds = totalSeconds % 60;
-                const totalMinutes = Math.floor(totalSeconds / 60);
-                const minutes = totalMinutes % 60;
-                const hours = Math.floor(totalMinutes / 60);
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible" && players.some(p => p.running)) {
+          requestWakeLock();
+        }
+      });
 
-                const pad = (num) => String(num).padStart(2, '0');
-                const mainStr = hours > 0 
-                    ? `${hours}:${pad(minutes)}:${pad(seconds)}`
-                    : `${pad(minutes)}:${pad(seconds)}`;
-                
-                return {
-                    main: mainStr,
-                    ms: `.${pad(centiseconds)}`,
-                    full: `${mainStr}.${pad(centiseconds)}`
-                };
-            }
+      // 時間フォーマット (MM:SS.cc / 1時間以上は H:MM:SS.cc)
+      function formatTime(ms) {
+        const totalCs = Math.floor(Math.max(0, ms) / 10);
+        const cs = String(totalCs % 100).padStart(2, "0");
+        const totalSec = Math.floor(totalCs / 100);
+        const sec = String(totalSec % 60).padStart(2, "0");
+        const totalMin = Math.floor(totalSec / 60);
+        const min = String(totalMin % 60).padStart(2, "0");
+        const hr = Math.floor(totalMin / 60);
+        if (hr > 0) {
+          return `${hr}:${min}:${sec}.${cs}`;
+        }
+        return `${min}:${sec}.${cs}`;
+      }
 
-            /**
-             * 現在の経過時間(ms)を取得
-             */
-            function getElapsedTime(timer) {
-                if (timer.status === 'running') {
-                    return timer.accumulatedTime + (performance.now() - timer.startTime);
-                }
-                return timer.accumulatedTime;
-            }
+      // 現在の経過時間を高精度差分計算で取得
+      function getElapsed(p, now = performance.now()) {
+        if (p.running) {
+          return p.elapsedBefore + (now - p.startTime);
+        }
+        return p.elapsedBefore;
+      }
 
-            /**
-             * トースト通知 (alert代替)
-             */
-            function showToast(message, type = 'info') {
-                const container = document.getElementById('toast-container');
-                const toast = document.createElement('div');
-                const colors = {
-                    info: 'bg-slate-800 border-slate-700 text-slate-100',
-                    success: 'bg-emerald-950/95 border-emerald-600 text-emerald-100',
-                    warning: 'bg-amber-950/95 border-amber-600 text-amber-100'
-                };
-                toast.className = `px-3.5 py-2 rounded-xl border shadow-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all duration-200 translate-y-2 opacity-0 ${colors[type] || colors.info}`;
-                toast.textContent = message;
-                container.appendChild(toast);
-                
-                requestAnimationFrame(() => toast.classList.remove('translate-y-2', 'opacity-0'));
-                setTimeout(() => {
-                    toast.classList.add('opacity-0', 'translate-y-2');
-                    setTimeout(() => toast.remove(), 200);
-                }, 2200);
-            }
+      // カードDOMの初期生成
+      function renderCards() {
+        gridEl.style.setProperty("--rows", visibleCount);
+        gridEl.style.setProperty("--cols", visibleCount);
+        gridEl.innerHTML = "";
 
-            /**
-             * カスタム確認ダイアログ (confirm代替)
-             */
-            function showConfirmModal(title, message, onConfirm) {
-                const modal = document.getElementById('confirm-modal');
-                document.getElementById('modal-title').textContent = title;
-                document.getElementById('modal-message').textContent = message;
-                modal.classList.remove('hidden');
-                modal.classList.add('flex');
+        for (let i = 0; i < visibleCount; i++) {
+          const p = players[i];
+          const card = document.createElement("section");
+          card.className = `card${p.running ? " running" : ""}${p.finished ? " finished" : ""}`;
+          card.id = `card-${i}`;
 
-                const cancelBtn = document.getElementById('modal-cancel-btn');
-                const confirmBtn = document.getElementById('modal-confirm-btn');
+          card.innerHTML = `
+            <div class="card-info">
+              <div class="name-row">
+                <input class="name-input" type="text" value="${escapeHtml(p.name)}" data-id="${i}" aria-label="選手名" />
+                <span class="badge ${p.running ? "badge-run" : p.finished ? "badge-goal" : "badge-ready"}" id="badge-${i}">
+                  ${p.running ? "RUN" : p.finished ? "GOAL" : "READY"}
+                </span>
+              </div>
+              <div class="main-time" id="time-${i}">${formatTime(getElapsed(p))}</div>
+              <div class="sub-lap-time" id="sub-${i}">LAP: 00:00.00</div>
+            </div>
 
-                const cleanup = () => {
-                    modal.classList.add('hidden');
-                    modal.classList.remove('flex');
-                    cancelBtn.onclick = null;
-                    confirmBtn.onclick = null;
-                };
+            <div class="laps-box" id="laps-${i}"></div>
 
-                cancelBtn.onclick = cleanup;
-                confirmBtn.onclick = () => {
-                    cleanup();
-                    onConfirm();
-                };
-            }
+            <div class="card-actions" id="actions-${i}"></div>
+          `;
 
-            /**
-             * 人数選択ボタン(1〜5人)の描画
-             */
-            function renderCountSelector() {
-                countSelectorEl.innerHTML = '';
-                for (let i = 1; i <= MAX_TIMERS; i++) {
-                    const btn = document.createElement('button');
-                    const isActive = i === activeCount;
-                    btn.className = `px-2.5 py-1 sm:px-3 sm:py-1 rounded-lg text-xs sm:text-sm font-extrabold transition-all cursor-pointer ${
-                        isActive 
-                            ? 'bg-indigo-600 text-white shadow' 
-                            : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
-                    }`;
-                    btn.textContent = `${i}人`;
-                    btn.onclick = () => {
-                        if (activeCount !== i) {
-                            activeCount = i;
-                            renderCountSelector();
-                            renderTimerCards();
-                        }
-                    };
-                    countSelectorEl.appendChild(btn);
-                }
-            }
+          gridEl.appendChild(card);
+          updateLapsView(i);
+          updateCardActions(i);
+        }
 
-            /**
-             * 1画面完結型レスポンシブグリッドのクラス制御
-             * - スマホ縦向き(portrait / <md): 人数分の均等行 (grid-rows-N) で1画面に縦積み
-             * - タブレット横向き・PC(md以上): 人数分の均等列 (md:grid-cols-N) で横並び表示
-             */
-            function updateGridLayout() {
-                const mobileRowsMap = {
-                    1: 'grid-rows-1',
-                    2: 'grid-rows-2',
-                    3: 'grid-rows-3',
-                    4: 'grid-rows-4',
-                    5: 'grid-rows-5'
-                };
-                const desktopColsMap = {
-                    1: 'md:grid-cols-1 max-w-2xl mx-auto',
-                    2: 'md:grid-cols-2 max-w-5xl mx-auto',
-                    3: 'md:grid-cols-3',
-                    4: 'md:grid-cols-4',
-                    5: 'md:grid-cols-5'
-                };
+        // 名前入力イベント
+        gridEl.querySelectorAll(".name-input").forEach(input => {
+          input.addEventListener("input", (e) => {
+            const idx = Number(e.target.dataset.id);
+            players[idx].name = e.target.value;
+          });
+        });
 
-                timersGridEl.className = `h-full w-full grid grid-cols-1 ${mobileRowsMap[activeCount]} ${desktopColsMap[activeCount]} md:grid-rows-1 gap-1.5 sm:gap-2.5`;
-            }
+        updateGlobalButtons();
+      }
 
-            /**
-             * 全タイマーカードの描画
-             */
-            function renderTimerCards() {
-                updateGridLayout();
-                timersGridEl.innerHTML = '';
+      function escapeHtml(str) {
+        return str.replace(/[&<>"']/g, m => ({
+          "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+        }[m]));
+      }
 
-                for (let i = 0; i < activeCount; i++) {
-                    const timer = timers[i];
-                    const theme = PLAYER_THEMES[i];
-                    const elapsed = getElapsedTime(timer);
-                    const timeParts = formatTimeParts(elapsed);
+      // 個別操作ボタンの描画
+      function updateCardActions(i) {
+        const p = players[i];
+        const box = document.getElementById(`actions-${i}`);
+        if (!box) return;
 
-                    const isRunning = timer.status === 'running';
-                    const isStopped = timer.status === 'stopped';
+        if (p.running) {
+          box.innerHTML = `
+            <button class="action-btn btn-lap" data-act="lap" data-id="${i}">ラップ</button>
+            <button class="action-btn btn-stop" data-act="stop" data-id="${i}">ストップ</button>
+          `;
+        } else if (p.finished) {
+          box.innerHTML = `
+            <button class="action-btn btn-resume" data-act="resume" data-id="${i}">再開</button>
+            <button class="action-btn btn-reset-one" data-act="reset" data-id="${i}">戻す</button>
+          `;
+        } else {
+          box.innerHTML = `
+            <button class="action-btn btn-lap" disabled>ラップ</button>
+            <button class="action-btn btn-stop" disabled>ストップ</button>
+          `;
+        }
+      }
 
-                    // カード枠線の状態スタイル
-                    let cardBorderClass = 'border-slate-800';
-                    if (isRunning) cardBorderClass = 'border-emerald-500/80 ring-1 ring-emerald-500/30';
-                    else if (isStopped) cardBorderClass = 'border-amber-500/70 bg-slate-900/95';
+      // ラップ一覧の更新（最速・最遅色分け）
+      function updateLapsView(i) {
+        const p = players[i];
+        const box = document.getElementById(`laps-${i}`);
+        if (!box) return;
 
-                    // ステータス表示バッジ
-                    let statusBadge = '<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">待機</span>';
-                    if (isRunning) {
-                        statusBadge = '<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 animate-pulse">計測中</span>';
-                    } else if (isStopped) {
-                        statusBadge = '<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400">GOAL</span>';
-                    }
+        if (p.laps.length === 0) {
+          box.innerHTML = `<div class="lap-empty">ラップなし</div>`;
+          return;
+        }
 
-                    const card = document.createElement('div');
-                    card.id = `timer-card-${timer.id}`;
-                    // スマホ縦向きでは横並び(flex-row)でコンパクトに、PC/横向きでは縦並び(md:flex-col)で高密度に配置
-                    card.className = `min-h-0 bg-slate-900 rounded-xl sm:rounded-2xl border ${cardBorderClass} flex flex-row md:flex-col overflow-hidden shadow-lg transition-colors`;
+        let minSplit = Infinity;
+        let maxSplit = -Infinity;
+        if (p.laps.length >= 2) {
+          for (const l of p.laps) {
+            if (l.split < minSplit) minSplit = l.split;
+            if (l.split > maxSplit) maxSplit = l.split;
+          }
+        }
 
-                    card.innerHTML = `
-                        <!-- 左側（スマホ縦） / 上部（PC・横）：選手名・タイム・操作ボタン -->
-                        <div class="flex-[1.35] md:flex-none flex flex-col justify-between p-2 sm:p-3 min-w-0 bg-slate-900/80">
-                            
-                            <!-- ヘッダー：バッジ + 編集可能な名前 + 状態 -->
-                            <div class="flex items-center justify-between gap-1.5">
-                                <div class="flex items-center gap-1.5 min-w-0 flex-1">
-                                    <span class="px-1.5 py-0.5 rounded text-[11px] font-black border ${theme.badge} shrink-0">
-                                        #${timer.id}
-                                    </span>
-                                    <div class="relative flex-1 min-w-0 group">
-                                        <input 
-                                            type="text" 
-                                            value="${escapeHtml(timer.name)}" 
-                                            data-id="${timer.id}"
-                                            aria-label="選手${timer.id}の名前"
-                                            placeholder="名前を入力"
-                                            class="name-input w-full bg-slate-950/60 hover:bg-slate-800 focus:bg-slate-800 text-white font-bold text-xs sm:text-sm md:text-base px-2 py-0.5 sm:py-1 rounded-lg border border-slate-800/80 hover:border-slate-600 focus:border-indigo-500 focus:outline-none truncate transition-colors"
-                                        />
-                                    </div>
-                                </div>
-                                <div class="shrink-0 flex items-center gap-1">
-                                    ${statusBadge}
-                                </div>
-                            </div>
+        // 新しいラップを上に表示
+        const rows = [];
+        for (let idx = p.laps.length - 1; idx >= 0; idx--) {
+          const l = p.laps[idx];
+          let cls = "";
+          if (p.laps.length >= 2 && minSplit !== maxSplit) {
+            if (l.split === minSplit) cls = "lap-best";
+            else if (l.split === maxSplit) cls = "lap-slow";
+          }
+          rows.push(`
+            <div class="lap-row">
+              <span class="lap-num">L${idx + 1}</span>
+              <span class="lap-split ${cls}">${formatTime(l.split)}</span>
+              <span class="lap-total">${formatTime(l.total)}</span>
+            </div>
+          `);
+        }
+        box.innerHTML = rows.join("");
+      }
 
-                            <!-- メインデジタルタイム表示 -->
-                            <div class="my-auto py-1 md:py-4 flex flex-col items-center justify-center bg-slate-950/70 rounded-xl border border-slate-800/60 my-1.5">
-                                <div class="font-mono tabular-nums tracking-tight flex items-baseline">
-                                    <span id="time-main-${timer.id}" class="text-2xl sm:text-3xl lg:text-4xl xl:text-[2.6rem] font-extrabold leading-none ${isRunning ? 'text-white' : (isStopped ? 'text-amber-300' : 'text-slate-300')}">${timeParts.main}</span>
-                                    <span id="time-ms-${timer.id}" class="text-base sm:text-xl lg:text-2xl font-bold leading-none ${isRunning ? 'text-emerald-400' : (isStopped ? 'text-amber-400/90' : 'text-slate-500')}">${timeParts.ms}</span>
-                                </div>
-                            </div>
+      function syncCardHeaderState(i) {
+        const p = players[i];
+        const card = document.getElementById(`card-${i}`);
+        const badge = document.getElementById(`badge-${i}`);
+        if (!card || !badge) return;
 
-                            <!-- 操作ボタンエリア：計測中は「ラップ」と「ストップ」、停止後は「再開」と「リセット」 -->
-                            <div class="grid grid-cols-2 gap-1.5 sm:gap-2">
-                                ${isStopped ? `
-                                    <!-- 停止（GOAL）後の補助操作：誤停止時の「再開」と「個別リセット」 -->
-                                    <button 
-                                        data-action="resume" 
-                                        data-id="${timer.id}"
-                                        class="py-2 sm:py-2.5 md:py-3 px-2 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 active:scale-95 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1 transition-all cursor-pointer shadow"
-                                    >
-                                        <svg class="w-3.5 h-3.5 sm:w-4 sm:h-4" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd"></path></svg>
-                                        再開
-                                    </button>
-                                    <button 
-                                        data-action="reset" 
-                                        data-i
+        card.classList.toggle("running", p.running);
+        card.classList.toggle("finished", p.finished);
+        badge.className = `badge ${p.running ? "badge-run" : p.finished ? "badge-goal" : "badge-ready"}`;
+        badge.textContent = p.running ? "RUN" : p.finished ? "GOAL" : "READY";
+      }
+
+      function updateGlobalButtons() {
+        const activePlayers = players.slice(0, visibleCount);
+        const anyRunning = activePlayers.some(p => p.running);
+        const canStartAny = activePlayers.some(p => !p.running && !p.finished);
+
+        btnStartAll.disabled = !canStartAny;
+        btnStopAll.disabled = !anyRunning;
+
+        if (anyRunning) {
+          startLoop();
+          requestWakeLock();
+        } else {
+          stopLoop();
+          releaseWakeLock();
+        }
+      }
+
+      // 操作ロジック（タップ即応のため pointerdown で実行）
+      function startAll() {
+        const now = performance.now();
+        let started = false;
+        for (let i = 0; i < visibleCount; i++) {
+          const p = players[i];
+          if (!p.running && !p.finished) {
+            p.startTime = now;
+            p.running = true;
+            syncCardHeaderState(i);
+            updateCardActions(i);
+            started = true;
+          }
+        }
+        if (started) updateGlobalButtons();
+      }
+
+      function stopAll() {
+        const now = performance.now();
+        for (let i = 0; i < visibleCount; i++) {
+          const p = players[i];
+          if (p.running) {
+            stopPlayer(i, now);
+          }
+        }
+        updateGlobalButtons();
+      }
+
+      function resetAll() {
+        for (let i = 0; i < MAX_PLAYERS; i++) {
+          resetPlayer(i);
+        }
+        updateGlobalButtons();
+      }
+
+      function recordLap(i, now = performance.now()) {
+        const p = players[i];
+        if (!p.running) return;
+        const total = getElapsed(p, now);
+        const prevTotal = p.laps.length > 0 ? p.laps[p.laps.length - 1].total : 0;
+        p.laps.push({
+          split: total - prevTotal,
+          total
+        });
+        updateLapsView(i);
+      }
+
+      function stopPlayer(i, now = performance.now()) {
+        const p = players[i];
+        if (!p.running) return;
+        const total = getElapsed(p, now);
+        p.elapsedBefore = total;
+        p.running = false;
+        p.finished = true;
+
+        // ゴール時点を最終ラップとしても自動記録
+        const prevTotal = p.laps.length > 0 ? p.laps[p.laps.length - 1].total : 0;
+        if (total - prevTotal > 0) {
+          p.laps.push({
+            split: total - prevTotal,
+            total
+          });
+        }
+
+        const timeEl = document.getElementById(`time-${i}`);
+        if (timeEl) timeEl.textContent = formatTime(total);
+
+        syncCardHeaderState(i);
+        updateLapsView(i);
+        updateCardActions(i);
+        updateGlobalButtons();
+      }
+
+      function resumePlayer(i, now = performance.now()) {
+        const p = players[i];
+        if (p.running) return;
+        p.startTime = now;
+        p.running = true;
+        p.finished = false;
+        syncCardHeaderState(i);
+        updateCardActions(i);
+        updateGlobalButtons();
+      }
+
+      function resetPlayer(i) {
+        const p = players[i];
+        p.running = false;
+        p.finished = false;
+        p.startTime = 0;
+        p.elapsedBefore = 0;
+        p.laps = [];
+
+        const timeEl = document.getElementById(`time-${i}`);
+        const subEl = document.getElementById(`sub-${i}`);
+        if (timeEl) timeEl.textContent = "00:00.00";
+        if (subEl) subEl.textContent = "LAP: 00:00.00";
+
+        syncCardHeaderState(i);
+        updateLapsView(i);
+        updateCardActions(i);
+        updateGlobalButtons();
+      }
+
+      // 描画ループ（計測自体は performance.now() の差分なのでフレーム落ちしてもズレない）
+      function tick() {
+        const now = performance.now();
+        for (let i = 0; i < visibleCount; i++) {
+          const p = players[i];
+          if (!p.running) continue;
+
+          const total = getElapsed(p, now);
+          const prevTotal = p.laps.length > 0 ? p.laps[p.laps.length - 1].total : 0;
+          const currentLap = total - prevTotal;
+
+          const timeEl = document.getElementById(`time-${i}`);
+          const subEl = document.getElementById(`sub-${i}`);
+          if (timeEl) timeEl.textContent = formatTime(total);
+          if (subEl) subEl.textContent = `LAP: ${formatTime(currentLap)}`;
+        }
+        rafId = requestAnimationFrame(tick);
+      }
+
+      function startLoop() {
+        if (!rafId) {
+          rafId = requestAnimationFrame(tick);
+        }
+      }
+
+      function stopLoop() {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+      }
+
+      // CSVエクスポート（Excel文字化け防止のBOM付きUTF-8）
+      function exportCsv() {
+        const lines = ["選手名,状態,合計タイム,ラップ番号,ラップタイム(区間),通過タイム(累計)"];
+        for (let i = 0; i < visibleCount; i++) {
+          const p = players[i];
+          const totalStr = formatTime(getElapsed(p));
+          const statusStr = p.finished ? "GOAL" : p.running ? "計測中" : "待機";
+          const safeName = `"${p.name.replace(/"/g, '""')}"`;
+
+          if (p.laps.length === 0) {
+            lines.push(`${safeName},${statusStr},${totalStr},-,-,-`);
+          } else {
+            p.laps.forEach((l, idx) => {
+              lines.push(`${safeName},${statusStr},${totalStr},${idx + 1},${formatTime(l.split)},${formatTime(l.total)}`);
+            });
+          }
+        }
+
+        const bom = new Uint8Array([0xEF, 0xBB, 0xBF]);
+        const blob = new Blob([bom, lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        const now = new Date();
+        const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}_${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}`;
+        a.href = url;
+        a.download = `stopwatch_${stamp}.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+      }
+
+      // イベント登録（計測ボタンは pointerdown でタッチ遅延を最小化）
+      btnStartAll.addEventListener("pointerdown", (e) => {
+        if (btnStartAll.disabled) return;
+        e.preventDefault();
+        startAll();
+      });
+
+      btnStopAll.addEventListener("pointerdown", (e) => {
+        if (btnStopAll.disabled) return;
+        e.preventDefault();
+        stopAll();
+      });
+
+      btnResetAll.addEventListener("click", resetAll);
+      btnCsv.addEventListener("click", exportCsv);
+
+      gridEl.addEventListener("pointerdown", (e) => {
+        const btn = e.target.closest(".action-btn");
+        if (!btn || btn.disabled) return;
+        e.preventDefault();
+        const id = Number(btn.dataset.id);
+        const act = btn.dataset.act;
+        const now = performance.now();
+
+        if (act === "lap") recordLap(id, now);
+        else if (act === "stop") stopPlayer(id, now);
+        else if (act === "resume") resumePlayer(id, now);
+        else if (act === "reset") resetPlayer(id);
+      });
+
+      countBtns.forEach(btn => {
+        btn.addEventListener("click", () => {
+          const count = Number(btn.dataset.count);
+          if (count === visibleCount) return;
+          visibleCount = count;
+          countBtns.forEach(b => b.classList.toggle("active", Number(b.dataset.count) === count));
+          renderCards();
+        });
+      });
+
+      // 初期描画
+      renderCards();
+    })();
+  </script>
+</body>
+</html>
